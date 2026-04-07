@@ -492,6 +492,424 @@ func TestWaitForGenericK8sObjects(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name:    "extended: conditions mode all match",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              true,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:     "featureSummaries",
+						ConditionTypeField: "featureID",
+						Conditions:         []string{"Resources=Provisioned", "Helm=Provisioned"},
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Provisioned"},
+						map[string]interface{}{"featureID": "Helm", "status": "Provisioned"},
+					},
+				}),
+			},
+		},
+		{
+			name:    "extended: conditions mode partial match times out",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              true,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:     "featureSummaries",
+						ConditionTypeField: "featureID",
+						Conditions:         []string{"Resources=Provisioned", "Helm=Provisioned"},
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Provisioned"},
+						map[string]interface{}{"featureID": "Helm", "status": "Provisioning"},
+					},
+				}),
+			},
+			wantErr: true,
+		},
+		{
+			name:    "extended: conditionsCount matches expected",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 3,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-3", "status": "Managing"},
+					},
+				}),
+			},
+		},
+		{
+			name:    "extended: conditionsCount mismatch times out",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 3,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Provisioning"},
+						map[string]interface{}{"releaseName": "nginx-3", "status": "Managing"},
+					},
+				}),
+			},
+			wantErr: true,
+		},
+		{
+			name:    "extended: multiple groups with matchAll",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              true,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:     "featureSummaries",
+						ConditionTypeField: "featureID",
+						Conditions:         []string{"Resources=Provisioned", "Helm=Provisioned"},
+					},
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 2,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Provisioned"},
+						map[string]interface{}{"featureID": "Helm", "status": "Provisioned"},
+					},
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Managing"},
+					},
+				}),
+			},
+		},
+		{
+			name:    "extended: multiple groups matchAll one group fails times out",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              true,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:     "featureSummaries",
+						ConditionTypeField: "featureID",
+						Conditions:         []string{"Resources=Provisioned", "Helm=Provisioned"},
+					},
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 3,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Provisioned"},
+						map[string]interface{}{"featureID": "Helm", "status": "Provisioned"},
+					},
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Provisioning"},
+					},
+				}),
+			},
+			wantErr: true,
+		},
+		{
+			name:    "extended: multiple groups matchAll=false any passing is enough",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              false,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:     "featureSummaries",
+						ConditionTypeField: "featureID",
+						Conditions:         []string{"Resources=Provisioned", "Helm=Provisioned"},
+					},
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 2,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Provisioning"},
+					},
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Managing"},
+					},
+				}),
+			},
+		},
+		{
+			name:    "extended: flat + extended combined both must pass",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				SuccessfulConditions:  []string{"Resources=Provisioned"},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              true,
+				ConditionFieldMapping: ConditionFieldMapping{
+					StatusPath:  "featureSummaries",
+					TypeField:   "featureID",
+					StatusField: "status",
+				},
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 2,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Provisioned"},
+					},
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Managing"},
+					},
+				}),
+			},
+		},
+		{
+			name:    "extended: flat passes but extended fails times out",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				SuccessfulConditions:  []string{"Resources=Provisioned"},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              true,
+				ConditionFieldMapping: ConditionFieldMapping{
+					StatusPath:  "featureSummaries",
+					TypeField:   "featureID",
+					StatusField: "status",
+				},
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 3,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Provisioned"},
+					},
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Provisioning"},
+					},
+				}),
+			},
+			wantErr: true,
+		},
+		{
+			name:    "extended: failed condition via extended group",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 2,
+					},
+				},
+				FailedConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:     "featureSummaries",
+						ConditionTypeField: "featureID",
+						Conditions:         []string{"Resources=Failed"},
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"featureSummaries": []interface{}{
+						map[string]interface{}{"featureID": "Resources", "status": "Failed"},
+					},
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Managing"},
+					},
+				}),
+			},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		tt := tt
@@ -533,6 +951,21 @@ func newExampleObject(name, namespace, conditionsPath string, conditions []inter
 				"status": map[string]interface{}{
 					conditionsPath: conditions,
 				},
+			},
+		},
+	}
+}
+
+func newExampleObjectMultiPath(name, namespace string, statusFields map[string]interface{}) exampleObject {
+	return exampleObject{
+		Namespace: namespace,
+		Unstructured: &unstructured.Unstructured{
+			Object: map[string]interface{}{
+				"metadata": map[string]interface{}{
+					"name":      name,
+					"namespace": namespace,
+				},
+				"status": statusFields,
 			},
 		},
 	}

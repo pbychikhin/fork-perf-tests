@@ -27,6 +27,20 @@ import (
 	"k8s.io/klog/v2"
 )
 
+// ExtendedConditionGroup describes a single condition check against a
+// specific sub-list within .status. Two modes are supported:
+//   - Named-entry matching via Conditions (ALL listed entries must be found).
+//   - Count matching via ConditionsCount + ConditionsCountExpected (the
+//     number of list items matching the filter must equal the expected count).
+type ExtendedConditionGroup struct {
+	ConditionsPath          string
+	ConditionTypeField      string // defaults to "type"
+	ConditionStatusField    string // defaults to "status"
+	Conditions              []string
+	ConditionsCount         string // "field=value" filter
+	ConditionsCountExpected int
+}
+
 // WaitForGenericK8sObjectsOptions is an options object used by WaitForGenericK8sObjectsNodes methods.
 type WaitForGenericK8sObjectsOptions struct {
 	// GroupVersionResource identifies the resource to fetch.
@@ -63,7 +77,17 @@ type WaitForGenericK8sObjectsOptions struct {
 	// ALL in FailedConditions) to be present on an object for it to be
 	// counted as successful (or failed). When false (default), a single
 	// matching condition is enough.
+	// For extended condition groups, MatchAll governs how multiple groups
+	// combine: true means ALL groups must pass, false means ANY is enough.
 	MatchAll bool
+	// SuccessfulConditionsExtended holds structured condition groups that
+	// are checked in addition to the flat SuccessfulConditions. An object
+	// must pass both the flat check and the extended check to be successful.
+	SuccessfulConditionsExtended []ExtendedConditionGroup
+	// FailedConditionsExtended holds structured condition groups that are
+	// checked in addition to the flat FailedConditions. An object is failed
+	// if it matches either the flat or extended failed check.
+	FailedConditionsExtended []ExtendedConditionGroup
 }
 
 // NamespacesRange represents namespace range which will be queried.
@@ -153,7 +177,7 @@ func WaitForGenericK8sObjects(ctx context.Context, dynamicClient dynamic.Interfa
 	if err != nil {
 		return err
 	}
-	successful, failed, count := countObjectsMatchingConditions(objects, options.SuccessfulConditions, options.OptionalSuccessfulConditions, options.FailedConditions, options.MatchAll, defaultField)
+	successful, failed, count := countObjectsMatchingConditions(objects, options.SuccessfulConditions, options.OptionalSuccessfulConditions, options.FailedConditions, options.MatchAll, defaultField, options.SuccessfulConditionsExtended, options.FailedConditionsExtended)
 	for {
 		select {
 		case <-ctx.Done():
@@ -164,11 +188,11 @@ func WaitForGenericK8sObjects(ctx context.Context, dynamicClient dynamic.Interfa
 			if err != nil {
 				return err
 			}
-			successful, failed, count = countObjectsMatchingConditions(objects, options.SuccessfulConditions, options.OptionalSuccessfulConditions, options.FailedConditions, options.MatchAll, defaultField)
+			successful, failed, count = countObjectsMatchingConditions(objects, options.SuccessfulConditions, options.OptionalSuccessfulConditions, options.FailedConditions, options.MatchAll, defaultField, options.SuccessfulConditionsExtended, options.FailedConditionsExtended)
 
 			klog.V(2).Infof("%s: successful=%d failed=%d count=%d", options.Summary(), len(successful), len(failed), count)
 			if klog.V(4).Enabled() {
-				for _, detail := range objectConditionDetails(objects, options.SuccessfulConditions, options.OptionalSuccessfulConditions, options.FailedConditions, defaultField) {
+				for _, detail := range objectConditionDetails(objects, options.SuccessfulConditions, options.OptionalSuccessfulConditions, options.FailedConditions, defaultField, options.SuccessfulConditionsExtended, options.FailedConditionsExtended) {
 					klog.V(4).Infof("%s: %s", options.Summary(), detail)
 				}
 			}
@@ -192,9 +216,14 @@ func WaitForGenericK8sObjects(ctx context.Context, dynamicClient dynamic.Interfa
 // optionalSuccessfulConditions are checked only after the main successful
 // check passes; conditions whose Type is absent from the object are ignored.
 //
+// Extended condition groups (if non-empty) are checked in addition to the flat
+// conditions. An object is successful only when both the flat and extended
+// success checks pass. An object is failed when either the flat or extended
+// failed check matches.
+//
 // Condition specs support per-field overrides: "Type@field=Value" checks the
 // named field instead of the default status field.
-func countObjectsMatchingConditions(objects []ObjectSimplification, successfulConditions []string, optionalSuccessfulConditions []string, failedConditions []string, matchAll bool, defaultField string) (successful []string, failed []string, count int) {
+func countObjectsMatchingConditions(objects []ObjectSimplification, successfulConditions []string, optionalSuccessfulConditions []string, failedConditions []string, matchAll bool, defaultField string, successfulConditionsExtended []ExtendedConditionGroup, failedConditionsExtended []ExtendedConditionGroup) (successful []string, failed []string, count int) {
 	parsedSuccessful := make([]conditionSpec, len(successfulConditions))
 	for i, sc := range successfulConditions {
 		parsedSuccessful[i] = parseConditionSpec(sc, defaultField)
@@ -211,7 +240,6 @@ func countObjectsMatchingConditions(objects []ObjectSimplification, successfulCo
 			for _, c := range object.Conditions {
 				for _, spec := range parsedFailed {
 					if spec.matches(c) {
-						failed = append(failed, object.String())
 						isFailed = true
 						break
 					}
@@ -220,10 +248,14 @@ func countObjectsMatchingConditions(objects []ObjectSimplification, successfulCo
 					break
 				}
 			}
+			if !isFailed && len(failedConditionsExtended) > 0 && checkExtendedGroups(object.StatusMap, failedConditionsExtended, false) {
+				isFailed = true
+			}
 			if isFailed {
+				failed = append(failed, object.String())
 				continue
 			}
-			allMatched := len(parsedSuccessful) > 0
+			allMatched := len(parsedSuccessful) > 0 || len(successfulConditionsExtended) > 0
 			for _, spec := range parsedSuccessful {
 				found := false
 				for _, c := range object.Conditions {
@@ -237,6 +269,9 @@ func countObjectsMatchingConditions(objects []ObjectSimplification, successfulCo
 					break
 				}
 			}
+			if allMatched && !checkExtendedGroups(object.StatusMap, successfulConditionsExtended, matchAll) {
+				allMatched = false
+			}
 			if allMatched {
 				allMatched = checkOptionalConditions(object.Conditions, optionalSuccessfulConditions, true, defaultField)
 			}
@@ -245,6 +280,7 @@ func countObjectsMatchingConditions(objects []ObjectSimplification, successfulCo
 			}
 		} else {
 			isSuccessful := false
+			isFailed := false
 			for _, c := range object.Conditions {
 				matchedAny := false
 				for _, spec := range parsedSuccessful {
@@ -259,7 +295,7 @@ func countObjectsMatchingConditions(objects []ObjectSimplification, successfulCo
 				}
 				for _, spec := range parsedFailed {
 					if spec.matches(c) {
-						failed = append(failed, object.String())
+						isFailed = true
 						matchedAny = true
 						break
 					}
@@ -267,6 +303,19 @@ func countObjectsMatchingConditions(objects []ObjectSimplification, successfulCo
 				if matchedAny {
 					break
 				}
+			}
+			if !isFailed && len(failedConditionsExtended) > 0 && checkExtendedGroups(object.StatusMap, failedConditionsExtended, false) {
+				isFailed = true
+			}
+			if isFailed {
+				failed = append(failed, object.String())
+				continue
+			}
+			if len(parsedSuccessful) == 0 && len(successfulConditionsExtended) > 0 {
+				isSuccessful = true
+			}
+			if isSuccessful && !checkExtendedGroups(object.StatusMap, successfulConditionsExtended, matchAll) {
+				isSuccessful = false
 			}
 			if isSuccessful {
 				isSuccessful = checkOptionalConditions(object.Conditions, optionalSuccessfulConditions, false, defaultField)
@@ -281,7 +330,7 @@ func countObjectsMatchingConditions(objects []ObjectSimplification, successfulCo
 
 // objectConditionDetails builds a per-object diagnostic showing every condition
 // found on the object and which of the wanted conditions matched or are missing.
-func objectConditionDetails(objects []ObjectSimplification, successfulConditions []string, optionalSuccessfulConditions []string, failedConditions []string, defaultField string) []string {
+func objectConditionDetails(objects []ObjectSimplification, successfulConditions []string, optionalSuccessfulConditions []string, failedConditions []string, defaultField string, successfulConditionsExtended []ExtendedConditionGroup, failedConditionsExtended []ExtendedConditionGroup) []string {
 	var details []string
 	for _, object := range objects {
 		var allKeys []string
@@ -334,16 +383,139 @@ func objectConditionDetails(objects []ObjectSimplification, successfulConditions
 			}
 		}
 
-		details = append(details, fmt.Sprintf("object %s: conditions=[%s] matched-successful=[%s] matched-failed=[%s] missing-successful=[%s] matched-optional=[%s] mismatched-optional=[%s]",
+		extSuccessDetail := extendedGroupDetails(object.StatusMap, successfulConditionsExtended)
+		extFailedDetail := extendedGroupDetails(object.StatusMap, failedConditionsExtended)
+
+		detail := fmt.Sprintf("object %s: conditions=[%s] matched-successful=[%s] matched-failed=[%s] missing-successful=[%s] matched-optional=[%s] mismatched-optional=[%s]",
 			object.String(),
 			strings.Join(allKeys, ", "),
 			strings.Join(matchedSuccessful, ", "),
 			strings.Join(matchedFailed, ", "),
 			strings.Join(missingSuccessful, ", "),
 			strings.Join(matchedOptional, ", "),
-			strings.Join(mismatchedOptional, ", ")))
+			strings.Join(mismatchedOptional, ", "))
+		if extSuccessDetail != "" {
+			detail += fmt.Sprintf(" ext-successful=[%s]", extSuccessDetail)
+		}
+		if extFailedDetail != "" {
+			detail += fmt.Sprintf(" ext-failed=[%s]", extFailedDetail)
+		}
+		details = append(details, detail)
 	}
 	return details
+}
+
+// checkExtendedGroup evaluates a single ExtendedConditionGroup against the
+// raw status map of an object. Returns true when the group's criteria are met.
+func checkExtendedGroup(statusMap map[string]interface{}, group ExtendedConditionGroup) bool {
+	typeField := group.ConditionTypeField
+	if typeField == "" {
+		typeField = "type"
+	}
+	statusField := group.ConditionStatusField
+	if statusField == "" {
+		statusField = "status"
+	}
+	conditions := ExtractConditionsFromPath(statusMap, group.ConditionsPath, typeField, statusField)
+
+	if group.ConditionsCount != "" {
+		parts := strings.SplitN(group.ConditionsCount, "=", 2)
+		if len(parts) != 2 {
+			return false
+		}
+		field, value := parts[0], parts[1]
+		count := 0
+		for _, c := range conditions {
+			if c.Fields[field] == value {
+				count++
+			}
+		}
+		return count == group.ConditionsCountExpected
+	}
+
+	if len(group.Conditions) > 0 {
+		for _, spec := range group.Conditions {
+			parsed := parseConditionSpec(spec, statusField)
+			found := false
+			for _, c := range conditions {
+				if parsed.matches(c) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+		return true
+	}
+
+	return true
+}
+
+// checkExtendedGroups evaluates multiple ExtendedConditionGroups against an
+// object's raw status map. When matchAll is true every group must pass;
+// when false any single passing group is sufficient. An empty slice passes
+// vacuously.
+func checkExtendedGroups(statusMap map[string]interface{}, groups []ExtendedConditionGroup, matchAll bool) bool {
+	if len(groups) == 0 {
+		return true
+	}
+	if matchAll {
+		for _, g := range groups {
+			if !checkExtendedGroup(statusMap, g) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, g := range groups {
+		if checkExtendedGroup(statusMap, g) {
+			return true
+		}
+	}
+	return false
+}
+
+// extendedGroupDetails returns a diagnostic string for each extended group.
+func extendedGroupDetails(statusMap map[string]interface{}, groups []ExtendedConditionGroup) string {
+	if len(groups) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, g := range groups {
+		typeField := g.ConditionTypeField
+		if typeField == "" {
+			typeField = "type"
+		}
+		statusField := g.ConditionStatusField
+		if statusField == "" {
+			statusField = "status"
+		}
+		conditions := ExtractConditionsFromPath(statusMap, g.ConditionsPath, typeField, statusField)
+		passed := checkExtendedGroup(statusMap, g)
+		if g.ConditionsCount != "" {
+			filterParts := strings.SplitN(g.ConditionsCount, "=", 2)
+			count := 0
+			if len(filterParts) == 2 {
+				for _, c := range conditions {
+					if c.Fields[filterParts[0]] == filterParts[1] {
+						count++
+					}
+				}
+			}
+			parts = append(parts, fmt.Sprintf("%s(count %s: %d/%d, passed=%v)",
+				g.ConditionsPath, g.ConditionsCount, count, g.ConditionsCountExpected, passed))
+		} else {
+			var keys []string
+			for _, c := range conditions {
+				keys = append(keys, fmt.Sprintf("%s=%s", c.Type, c.Fields[statusField]))
+			}
+			parts = append(parts, fmt.Sprintf("%s(items=[%s], passed=%v)",
+				g.ConditionsPath, strings.Join(keys, ", "), passed))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 // checkOptionalConditions validates optional conditions against the object's

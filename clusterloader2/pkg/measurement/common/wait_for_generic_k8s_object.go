@@ -71,7 +71,10 @@ func (w *waitForGenericK8sObjectsMeasurement) Execute(config *measurement.Config
 	}
 	successfulConditions, err := util.GetStringArray(config.Params, "successfulConditions")
 	if err != nil {
-		return nil, err
+		if !util.IsErrKeyNotFound(err) {
+			return nil, err
+		}
+		successfulConditions = nil
 	}
 	optionalSuccessfulConditions, err := util.GetStringArray(config.Params, "optionalSuccessfulConditions")
 	if err != nil {
@@ -81,6 +84,17 @@ func (w *waitForGenericK8sObjectsMeasurement) Execute(config *measurement.Config
 		optionalSuccessfulConditions = nil
 	}
 	failedConditions, err := util.GetStringArray(config.Params, "failedConditions")
+	if err != nil {
+		if !util.IsErrKeyNotFound(err) {
+			return nil, err
+		}
+		failedConditions = nil
+	}
+	successfulConditionsExtended, err := parseExtendedConditionGroups(config.Params, "successfulConditionsExtended")
+	if err != nil {
+		return nil, err
+	}
+	failedConditionsExtended, err := parseExtendedConditionGroups(config.Params, "failedConditionsExtended")
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +158,8 @@ func (w *waitForGenericK8sObjectsMeasurement) Execute(config *measurement.Config
 		WaitInterval:                 refreshInterval,
 		ConditionFieldMapping:        fieldMapping,
 		MatchAll:                     matchAll,
+		SuccessfulConditionsExtended: successfulConditionsExtended,
+		FailedConditionsExtended:     failedConditionsExtended,
 	}
 	if err := measurementutil.WaitForGenericK8sObjects(ctx, dynamicClient, options); err != nil {
 		if isFatal {
@@ -181,6 +197,65 @@ func getGroupVersionResource(params map[string]interface{}) (schema.GroupVersion
 		Version:  version,
 		Resource: resource,
 	}, nil
+}
+
+func parseExtendedConditionGroups(params map[string]interface{}, key string) ([]measurementutil.ExtendedConditionGroup, error) {
+	rawGroups, err := util.GetMapArray(params, key)
+	if err != nil {
+		if util.IsErrKeyNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	groups := make([]measurementutil.ExtendedConditionGroup, 0, len(rawGroups))
+	for _, raw := range rawGroups {
+		conditionsPath, err := util.GetString(raw, "conditionsPath")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+		conditionTypeField, err := util.GetStringOrDefault(raw, "conditionTypeField", "")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+		conditionStatusField, err := util.GetStringOrDefault(raw, "conditionStatusField", "")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+
+		var conditions []string
+		conds, err := util.GetStringArray(raw, "conditions")
+		if err != nil {
+			if !util.IsErrKeyNotFound(err) {
+				return nil, fmt.Errorf("%s: %w", key, err)
+			}
+		} else {
+			conditions = conds
+		}
+
+		conditionsCount, err := util.GetStringOrDefault(raw, "conditionsCount", "")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+
+		var conditionsCountExpected int
+		if conditionsCount != "" {
+			conditionsCountExpected, err = util.GetInt(raw, "conditionsCountExpected")
+			if err != nil {
+				return nil, fmt.Errorf("%s: conditionsCountExpected is required when conditionsCount is set: %w", key, err)
+			}
+		}
+
+		groups = append(groups, measurementutil.ExtendedConditionGroup{
+			ConditionsPath:          conditionsPath,
+			ConditionTypeField:      conditionTypeField,
+			ConditionStatusField:    conditionStatusField,
+			Conditions:              conditions,
+			ConditionsCount:         conditionsCount,
+			ConditionsCountExpected: conditionsCountExpected,
+		})
+	}
+	return groups, nil
 }
 
 func getNamespaces(namespacesPrefix string, params map[string]interface{}) (measurementutil.NamespacesRange, error) {

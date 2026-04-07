@@ -122,6 +122,7 @@ func (s *DynamicObjectStore) ListObjectSimplifications() ([]ObjectSimplification
 type ObjectSimplification struct {
 	Metadata   metav1.ObjectMeta
 	Conditions []GenericCondition
+	StatusMap  map[string]interface{}
 }
 
 func (o ObjectSimplification) String() string {
@@ -143,35 +144,51 @@ func getObjectSimplification(o runtime.Object, mapping ConditionFieldMapping) (O
 		return ObjectSimplification{}, err
 	}
 
-	var conditions []GenericCondition
-	if statusMap, ok := dataMap["status"].(map[string]interface{}); ok {
-		if condList, ok := statusMap[mapping.StatusPath].([]interface{}); ok {
-			for _, item := range condList {
-				condMap, ok := item.(map[string]interface{})
-				if !ok {
-					continue
-				}
-				cond := GenericCondition{
-					Fields: make(map[string]string),
-				}
-				if t, ok := condMap[mapping.TypeField].(string); ok {
-					cond.Type = t
-				}
-				if s, ok := condMap[mapping.StatusField].(string); ok {
-					cond.Status = s
-				}
-				for k, v := range condMap {
-					if s, ok := v.(string); ok {
-						cond.Fields[k] = s
-					}
-				}
-				conditions = append(conditions, cond)
-			}
-		}
+	var statusMap map[string]interface{}
+	if sm, ok := dataMap["status"].(map[string]interface{}); ok {
+		statusMap = sm
 	}
+
+	conditions := ExtractConditionsFromPath(statusMap, mapping.StatusPath, mapping.TypeField, mapping.StatusField)
 
 	return ObjectSimplification{
 		Metadata:   metadata,
 		Conditions: conditions,
+		StatusMap:  statusMap,
 	}, nil
+}
+
+// ExtractConditionsFromPath extracts GenericCondition entries from the
+// given status map at the specified path using the provided field names.
+func ExtractConditionsFromPath(statusMap map[string]interface{}, path, typeField, statusField string) []GenericCondition {
+	if statusMap == nil {
+		return nil
+	}
+	condList, ok := statusMap[path].([]interface{})
+	if !ok {
+		return nil
+	}
+	var conditions []GenericCondition
+	for _, item := range condList {
+		condMap, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		cond := GenericCondition{
+			Fields: make(map[string]string),
+		}
+		if t, ok := condMap[typeField].(string); ok {
+			cond.Type = t
+		}
+		if s, ok := condMap[statusField].(string); ok {
+			cond.Status = s
+		}
+		for k, v := range condMap {
+			if s, ok := v.(string); ok {
+				cond.Fields[k] = s
+			}
+		}
+		conditions = append(conditions, cond)
+	}
+	return conditions
 }
