@@ -246,13 +246,19 @@ func parseExtendedConditionGroups(params map[string]interface{}, key string) ([]
 			}
 		}
 
+		conditionsKeyValueExpected, err := util.GetStringOrDefault(raw, "conditionsKeyValueExpected", "")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+
 		groups = append(groups, measurementutil.ExtendedConditionGroup{
-			ConditionsPath:          conditionsPath,
-			ConditionTypeField:      conditionTypeField,
-			ConditionStatusField:    conditionStatusField,
-			Conditions:              conditions,
-			ConditionsCount:         conditionsCount,
-			ConditionsCountExpected: conditionsCountExpected,
+			ConditionsPath:             conditionsPath,
+			ConditionTypeField:         conditionTypeField,
+			ConditionStatusField:       conditionStatusField,
+			Conditions:                 conditions,
+			ConditionsCount:            conditionsCount,
+			ConditionsCountExpected:    conditionsCountExpected,
+			ConditionsKeyValueExpected: conditionsKeyValueExpected,
 		})
 	}
 	return groups, nil

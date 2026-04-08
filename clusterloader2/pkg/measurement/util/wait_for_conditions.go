@@ -28,17 +28,20 @@ import (
 )
 
 // ExtendedConditionGroup describes a single condition check against a
-// specific sub-list within .status. Two modes are supported:
+// specific field within .status. Three modes are supported:
 //   - Named-entry matching via Conditions (ALL listed entries must be found).
 //   - Count matching via ConditionsCount + ConditionsCountExpected (the
 //     number of list items matching the filter must equal the expected count).
+//   - Scalar map check via ConditionsKeyValueExpected ("key=value"): the
+//     path points to a map and the named key must equal the expected value.
 type ExtendedConditionGroup struct {
-	ConditionsPath          string
-	ConditionTypeField      string // defaults to "type"
-	ConditionStatusField    string // defaults to "status"
-	Conditions              []string
-	ConditionsCount         string // "field=value" filter
-	ConditionsCountExpected int
+	ConditionsPath             string
+	ConditionTypeField         string // defaults to "type"
+	ConditionStatusField       string // defaults to "status"
+	Conditions                 []string
+	ConditionsCount            string // "field=value" filter for list mode
+	ConditionsCountExpected    int
+	ConditionsKeyValueExpected string // "key=value" check for map mode
 }
 
 // WaitForGenericK8sObjectsOptions is an options object used by WaitForGenericK8sObjectsNodes methods.
@@ -408,6 +411,18 @@ func objectConditionDetails(objects []ObjectSimplification, successfulConditions
 // checkExtendedGroup evaluates a single ExtendedConditionGroup against the
 // raw status map of an object. Returns true when the group's criteria are met.
 func checkExtendedGroup(statusMap map[string]interface{}, group ExtendedConditionGroup) bool {
+	if group.ConditionsKeyValueExpected != "" {
+		subMap, ok := statusMap[group.ConditionsPath].(map[string]interface{})
+		if !ok {
+			return false
+		}
+		parts := strings.SplitN(group.ConditionsKeyValueExpected, "=", 2)
+		if len(parts) != 2 {
+			return false
+		}
+		return fmt.Sprintf("%v", subMap[parts[0]]) == parts[1]
+	}
+
 	typeField := group.ConditionTypeField
 	if typeField == "" {
 		typeField = "type"
@@ -484,6 +499,17 @@ func extendedGroupDetails(statusMap map[string]interface{}, groups []ExtendedCon
 	}
 	var parts []string
 	for _, g := range groups {
+		passed := checkExtendedGroup(statusMap, g)
+		if g.ConditionsKeyValueExpected != "" {
+			kvParts := strings.SplitN(g.ConditionsKeyValueExpected, "=", 2)
+			actual := "<missing>"
+			if subMap, ok := statusMap[g.ConditionsPath].(map[string]interface{}); ok && len(kvParts) == 2 {
+				actual = fmt.Sprintf("%v", subMap[kvParts[0]])
+			}
+			parts = append(parts, fmt.Sprintf("%s(kv %s: actual=%s, passed=%v)",
+				g.ConditionsPath, g.ConditionsKeyValueExpected, actual, passed))
+			continue
+		}
 		typeField := g.ConditionTypeField
 		if typeField == "" {
 			typeField = "type"
@@ -493,7 +519,6 @@ func extendedGroupDetails(statusMap map[string]interface{}, groups []ExtendedCon
 			statusField = "status"
 		}
 		conditions := ExtractConditionsFromPath(statusMap, g.ConditionsPath, typeField, statusField)
-		passed := checkExtendedGroup(statusMap, g)
 		if g.ConditionsCount != "" {
 			filterParts := strings.SplitN(g.ConditionsCount, "=", 2)
 			count := 0

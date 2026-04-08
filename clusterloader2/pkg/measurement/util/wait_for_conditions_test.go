@@ -910,6 +910,154 @@ func TestWaitForGenericK8sObjects(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name:    "extended: keyValue mode integer match",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:             "workers",
+						ConditionsKeyValueExpected: "availableReplicas=3",
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"workers": map[string]interface{}{
+						"availableReplicas": int64(3),
+						"desiredReplicas":   int64(3),
+						"readyReplicas":     int64(3),
+						"replicas":          int64(3),
+					},
+				}),
+			},
+		},
+		{
+			name:    "extended: keyValue mode integer mismatch times out",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:             "workers",
+						ConditionsKeyValueExpected: "availableReplicas=3",
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"workers": map[string]interface{}{
+						"availableReplicas": int64(1),
+						"desiredReplicas":   int64(3),
+					},
+				}),
+			},
+			wantErr: true,
+		},
+		{
+			name:    "extended: keyValue mode string match",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:             "initialization",
+						ConditionsKeyValueExpected: "controlPlaneInitialized=true",
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"initialization": map[string]interface{}{
+						"controlPlaneInitialized":   true,
+						"infrastructureProvisioned": true,
+					},
+				}),
+			},
+		},
+		{
+			name:    "extended: keyValue combined with list modes matchAll",
+			timeout: 1 * time.Second,
+			options: &WaitForGenericK8sObjectsOptions{
+				GroupVersionResource: schema.GroupVersionResource{
+					Group:    "kuberentes.io",
+					Version:  "v1alpha1",
+					Resource: "Conditions",
+				},
+				Namespaces: NamespacesRange{
+					Prefix: "namespace",
+					Min:    1,
+					Max:    1,
+				},
+				MinDesiredObjectCount: 1,
+				MaxFailedObjectCount:  0,
+				CallerName:            "test",
+				WaitInterval:          100 * time.Millisecond,
+				MatchAll:              true,
+				SuccessfulConditionsExtended: []ExtendedConditionGroup{
+					{
+						ConditionsPath:             "workers",
+						ConditionsKeyValueExpected: "availableReplicas=2",
+					},
+					{
+						ConditionsPath:          "helmReleaseSummaries",
+						ConditionsCount:         "status=Managing",
+						ConditionsCountExpected: 2,
+					},
+				},
+			},
+			existingObjects: []exampleObject{
+				newExampleObjectMultiPath("test-1", "namespace-1", map[string]interface{}{
+					"workers": map[string]interface{}{
+						"availableReplicas": int64(2),
+					},
+					"helmReleaseSummaries": []interface{}{
+						map[string]interface{}{"releaseName": "nginx-1", "status": "Managing"},
+						map[string]interface{}{"releaseName": "nginx-2", "status": "Managing"},
+					},
+				}),
+			},
+		},
 	}
 	for _, tt := range tests {
 		tt := tt
