@@ -98,6 +98,14 @@ func (w *waitForGenericK8sObjectsMeasurement) Execute(config *measurement.Config
 	if err != nil {
 		return nil, err
 	}
+	hasSuccessful := len(successfulConditions) > 0 || len(successfulConditionsExtended) > 0
+	hasFailed := len(failedConditions) > 0 || len(failedConditionsExtended) > 0
+	if !hasSuccessful {
+		return nil, fmt.Errorf("at least one of successfulConditions or successfulConditionsExtended must be provided")
+	}
+	if !hasFailed {
+		return nil, fmt.Errorf("at least one of failedConditions or failedConditionsExtended must be provided")
+	}
 	minDesiredObjectCount, err := util.GetInt(config.Params, "minDesiredObjectCount")
 	if err != nil {
 		return nil, err
